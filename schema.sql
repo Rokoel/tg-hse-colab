@@ -15,9 +15,33 @@ CREATE TABLE IF NOT EXISTS users (
     verification_status TEXT NOT NULL DEFAULT 'not_verified'
         CHECK (verification_status IN ('not_verified', 'pending', 'verified', 'denied')),
     student_id_photo TEXT,
-    is_banned INTEGER NOT NULL DEFAULT 0 CHECK (is_banned IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- A moderation record survives deletion of the associated profile.
+CREATE TABLE IF NOT EXISTS bans (
+    user_id INTEGER PRIMARY KEY,
+    banned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TRIGGER IF NOT EXISTS reject_banned_registration
+BEFORE INSERT ON users
+WHEN EXISTS (SELECT 1 FROM bans WHERE user_id = NEW.user_id)
+BEGIN
+    SELECT RAISE(ABORT, 'Banned Telegram account');
+END;
+
+CREATE TRIGGER IF NOT EXISTS reject_banned_identity_change
+BEFORE UPDATE OF user_id ON users
+WHEN NEW.user_id <> OLD.user_id
+ AND EXISTS (SELECT 1 FROM bans WHERE user_id = NEW.user_id)
+BEGIN
+    SELECT RAISE(ABORT, 'Banned Telegram account');
+END;
+
+CREATE VIEW IF NOT EXISTS profiles AS
+SELECT u.*, EXISTS (SELECT 1 FROM bans AS b WHERE b.user_id = u.user_id) AS is_banned
+FROM users AS u;
 
 CREATE TABLE IF NOT EXISTS interests (
     interest_id INTEGER PRIMARY KEY,
@@ -59,4 +83,5 @@ JOIN reactions AS b ON b.from_user_id = a.to_user_id
 WHERE a.kind = 'like' AND b.kind = 'like'
   AND a.from_user_id < a.to_user_id;
 
+PRAGMA user_version = 1;
 COMMIT;

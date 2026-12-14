@@ -24,6 +24,8 @@ class SQLExamplesTests(unittest.TestCase):
             self.assertEqual(results[2], [(103, "Maria", 1)])
             self.assertEqual(results[3][0], ("Кино", 3))
             self.assertEqual(results[4], [(101, "Anna", 1, 1), (102, "Ivan", 1, 1), (103, "Maria", 0, 0)])
+            self.assertEqual(results[5:], [[(103, "Maria")], [("dislike",)], [(103,)]])
+            self.assertEqual(c.execute("SELECT count(*) FROM bans").fetchone()[0], 0)
             self.assertEqual(c.execute("SELECT count(*) FROM users").fetchone()[0], 0)
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
 

@@ -82,7 +82,7 @@ class DatabaseTests(unittest.TestCase):
                 "INSERT INTO user_interests VALUES(1,999)",
                 "UPDATE users SET age=15 WHERE user_id=1",
                 "UPDATE users SET verification_status='invalid' WHERE user_id=1",
-                "UPDATE users SET is_banned=2 WHERE user_id=1",
+                "INSERT INTO reactions VALUES(1,2,'dislike',CURRENT_TIMESTAMP)",
             ]:
                 with self.assertRaises(sqlite3.IntegrityError, msg=sql):
                     c.execute(sql)
@@ -92,6 +92,39 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(c.execute(f"SELECT count(*) FROM {relation}").fetchone()[0], 0)
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
         self.assertFalse(db.user_exists(1))
+
+    def test_ban_survives_profile_deletion(self):
+        db.add_like(1, 2)
+        db.add_like(2, 1)
+        db.ban_user(2)
+        db.ban_user(2)
+        self.assertTrue(db.is_user_banned(2))
+        self.assertEqual(db.get_user(2)["is_banned"], 1)
+        self.assertEqual(db.get_users_who_liked(2), [])
+        with db.connection() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM matches").fetchone()[0], 1)
+        db.delete_user(2)
+        self.assertFalse(db.user_exists(2))
+        self.assertTrue(db.is_user_banned(2))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.create_user(2, None, strings.COURSES[0], "Math", 21, "Student", "Demo")
+        self.assertFalse(db.user_exists(2))
+
+    def test_unanswered_incoming_likes(self):
+        db.add_like(2, 1)
+        self.assertEqual([u["user_id"] for u in db.get_users_who_liked(1)], [2])
+        db.add_dislike(1, 2)
+        self.assertEqual(db.get_users_who_liked(1), [])
+        db.add_like(1, 2)
+        with db.connection() as c:
+            self.assertEqual(c.execute("SELECT kind FROM reactions WHERE from_user_id=1 AND to_user_id=2").fetchone()[0], "dislike")
+
+    def test_schema_version(self):
+        with db.connection() as c:
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 1)
+            c.execute("PRAGMA user_version = 99")
+        with self.assertRaises(RuntimeError):
+            db.init_db()
 
     def test_profile_and_ranking_contract(self):
         event = strings.EVENT_TYPES[0]

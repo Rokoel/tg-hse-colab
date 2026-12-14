@@ -41,7 +41,7 @@ AND interest_id = (SELECT interest_id FROM interests WHERE name = 'Спорт');
 
 -- Q9. Complex: rank unreacted-to, non-banned profiles by shared interests.
 SELECT u.user_id, u.name, count(mine.interest_id) AS shared_interests
-FROM users AS u
+FROM profiles AS u
 LEFT JOIN user_interests AS theirs ON theirs.user_id = u.user_id
 LEFT JOIN user_interests AS mine
        ON mine.user_id = 101 AND mine.interest_id = theirs.interest_id
@@ -57,11 +57,11 @@ ORDER BY shared_interests DESC, u.user_id;
 SELECT i.name, count(u.user_id) AS active_users
 FROM interests AS i
 LEFT JOIN user_interests AS ui USING (interest_id)
-LEFT JOIN users AS u ON u.user_id = ui.user_id AND u.is_banned = 0
+LEFT JOIN profiles AS u ON u.user_id = ui.user_id AND u.is_banned = 0
 GROUP BY i.interest_id, i.name
 ORDER BY active_users DESC, i.name;
 
--- Q11. Complex: count received likes and current mutual matches.
+-- Q11. Complex: count received likes and mutual matches (including banned profiles).
 WITH incoming AS (
     SELECT to_user_id AS user_id, count(*) AS received_likes
     FROM reactions WHERE kind = 'like' GROUP BY to_user_id
@@ -82,5 +82,29 @@ ORDER BY mutual_matches DESC, received_likes DESC, u.user_id;
 
 -- Q12. Delete a profile and cascade to its interests/reactions.
 DELETE FROM users WHERE user_id = 102;
+
+-- Q13. Read incoming likes with no reaction in the reverse direction.
+INSERT INTO reactions (from_user_id, to_user_id, kind) VALUES (103, 101, 'like');
+SELECT u.user_id, u.name
+FROM profiles AS u JOIN reactions AS r ON r.from_user_id = u.user_id
+WHERE r.to_user_id = 101 AND r.kind = 'like' AND u.is_banned = 0
+  AND NOT EXISTS (SELECT 1 FROM bans WHERE user_id = r.to_user_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM reactions AS reply
+      WHERE reply.from_user_id = 101 AND reply.to_user_id = u.user_id
+  );
+
+-- Q14. Record a dislike in response.
+INSERT INTO reactions (from_user_id, to_user_id, kind) VALUES (101, 103, 'dislike');
+
+-- Q15. Attempt a conflicting like; the first reaction wins.
+INSERT INTO reactions (from_user_id, to_user_id, kind) VALUES (101, 103, 'like')
+ON CONFLICT(from_user_id, to_user_id) DO NOTHING;
+SELECT kind FROM reactions WHERE from_user_id = 101 AND to_user_id = 103;
+
+-- Q16. Ban a profile; moderation survives profile deletion.
+INSERT INTO bans (user_id) VALUES (103);
+DELETE FROM users WHERE user_id = 103;
+SELECT user_id FROM bans WHERE user_id = 103;
 
 ROLLBACK;

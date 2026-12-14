@@ -9,6 +9,7 @@ import utils
 from states import RegistrationStates, StartStates
 import config
 import os
+import sqlite3
 
 router = Router()
 
@@ -21,7 +22,7 @@ async def cmd_start(message: Message, state: FSMContext):
     await state.set_state(StartStates.start)
     
     # Check if user is banned
-    if db.user_exists(message.from_user.id) and db.is_user_banned(message.from_user.id):
+    if db.is_user_banned(message.from_user.id):
         await message.answer(strings.USER_BLOCKED_MESSAGE)
         return
     
@@ -184,18 +185,30 @@ async def complete_registration(message: Message, state: FSMContext, photo_id: s
     """Complete the registration process"""
     data = await state.get_data()
     
-    # Create user in database
-    db.create_user(
-        user_id=message.from_user.id,
-        username=message.from_user.username,
-        course=data['course'],
-        program=data['program'],
-        age=data['age'],
-        name=data['name'],
-        description=data['description'],
-        photo_id=photo_id
-    )
-    
+    # A ban may have been issued during registration.
+    if db.is_user_banned(message.from_user.id):
+        await state.set_state(StartStates.start)
+        await message.answer(strings.USER_BLOCKED_MESSAGE)
+        return
+
+    try:
+        db.create_user(
+            user_id=message.from_user.id,
+            username=message.from_user.username,
+            course=data['course'],
+            program=data['program'],
+            age=data['age'],
+            name=data['name'],
+            description=data['description'],
+            photo_id=photo_id
+        )
+    except sqlite3.IntegrityError:
+        if not db.is_user_banned(message.from_user.id):
+            raise
+        await state.set_state(StartStates.start)
+        await message.answer(strings.USER_BLOCKED_MESSAGE)
+        return
+
     user = db.get_user(message.from_user.id)
     profile_text = strings.REG_COMPLETE + utils.format_profile(user)
     

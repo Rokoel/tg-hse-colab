@@ -9,7 +9,7 @@ import config
 SCHEMA = Path(__file__).with_name("schema.sql")
 EDITABLE_FIELDS = {
     "username", "course", "program", "age", "name", "description", "photo_id",
-    "verification_status", "student_id_photo", "is_banned",
+    "verification_status", "student_id_photo",
 }
 
 
@@ -27,13 +27,17 @@ def connection():
 
 def init_db():
     with connection() as conn:
-        columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
-        if "events" in columns:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        existing = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchone()
+        if version != 1 and (version != 0 or existing):
             raise RuntimeError(
-                "Legacy database detected. Back up the database and select a new "
-                "database path or rename the old file before starting the bot."
+                "Legacy or unsupported database version. Back up the database "
+                "and select a new database path before starting the bot."
             )
-        conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+        if version == 0:
+            conn.executescript(SCHEMA.read_text(encoding="utf-8"))
 
 
 def _profiles(conn, rows):
@@ -74,7 +78,7 @@ def get_user(user_id: int) -> Optional[Dict[str, Any]]:
     with connection() as conn:
         conn.execute("BEGIN")
         rows = _profiles(conn, conn.execute(
-            "SELECT * FROM users WHERE user_id = ?", (user_id,)
+            "SELECT * FROM profiles WHERE user_id = ?", (user_id,)
         ).fetchall())
         return rows[0] if rows else None
 
@@ -114,19 +118,25 @@ def remove_student_id_photo(user_id: int):
 
 
 def ban_user(user_id: int):
-    update_user_field(user_id, "is_banned", 1)
+    with connection() as conn:
+        conn.execute(
+            """INSERT INTO bans (user_id) SELECT user_id FROM users WHERE user_id = ?
+               ON CONFLICT(user_id) DO NOTHING""", (user_id,)
+        )
 
 
 def is_user_banned(user_id: int) -> bool:
-    user = get_user(user_id)
-    return bool(user and user["is_banned"] == 1)
+    with connection() as conn:
+        return conn.execute(
+            "SELECT 1 FROM bans WHERE user_id = ?", (user_id,)
+        ).fetchone() is not None
 
 
 def _add_reaction(conn, from_user_id, to_user_id, kind):
     return conn.execute(
         """INSERT INTO reactions (from_user_id, to_user_id, kind)
            SELECT a.user_id, b.user_id, ?
-           FROM users AS a CROSS JOIN users AS b
+           FROM profiles AS a CROSS JOIN profiles AS b
            WHERE a.user_id = ? AND b.user_id = ?
              AND a.is_banned = 0 AND b.is_banned = 0
              AND a.user_id <> b.user_id
@@ -157,13 +167,13 @@ def get_potential_matches(user_id: int) -> List[Dict[str, Any]]:
     with connection() as conn:
         conn.execute("BEGIN")
         current = _profiles(conn, conn.execute(
-            "SELECT * FROM users WHERE user_id = ? AND is_banned = 0", (user_id,)
+            "SELECT * FROM profiles WHERE user_id = ? AND is_banned = 0", (user_id,)
         ).fetchall())
         if not current:
             return []
         user = current[0]
         users = _profiles(conn, conn.execute(
-            """SELECT * FROM users AS u
+            """SELECT * FROM profiles AS u
                WHERE u.user_id <> ? AND u.is_banned = 0
                  AND NOT EXISTS (
                      SELECT 1 FROM reactions AS r
@@ -199,9 +209,10 @@ def get_users_who_liked(user_id: int) -> List[Dict[str, Any]]:
     with connection() as conn:
         conn.execute("BEGIN")
         return _profiles(conn, conn.execute(
-            """SELECT u.* FROM users AS u
+            """SELECT u.* FROM profiles AS u
                JOIN reactions AS r ON r.from_user_id = u.user_id
                WHERE r.to_user_id = ? AND r.kind = 'like' AND u.is_banned = 0
+                 AND NOT EXISTS (SELECT 1 FROM bans WHERE user_id = r.to_user_id)
                  AND NOT EXISTS (
                      SELECT 1 FROM reactions AS reply
                      WHERE reply.from_user_id = ? AND reply.to_user_id = u.user_id

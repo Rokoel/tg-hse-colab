@@ -100,9 +100,11 @@ The SQLite database and upload directories are created locally as needed.
 
 ## Database
 
-The database schema is defined in [schema.sql](schema.sql). It uses four tables and a view:
+The database schema is defined in [schema.sql](schema.sql). It uses five tables and two views:
 
-- `users` - profiles, verification status and ban state
+- `users` - profiles and verification status
+- `bans` - moderation records kept independently of profile deletion
+- `profiles` - profile data with derived ban state
 - `interests` - the catalog of available interests
 - `user_interests` - interest selections with a composite primary key
 - `reactions` - one directed like or dislike per user pair
@@ -110,7 +112,7 @@ The database schema is defined in [schema.sql](schema.sql). It uses four tables 
 
 The database adapter in `database.py` returns the same profile dictionaries to the Telegram handlers. It enables foreign-key enforcement for every connection, uses transactions for interest replacement and matching, and keeps the ranking algorithm in Python.
 
-**Existing databases:** the normalized schema is intended for fresh installations. The app refuses to start against the older JSON-based schema rather than overwrite it. To keep an old database as an archive, rename it manually or set `DB_PATH` to a new database file in your local environment.
+**Existing databases:** the normalized schema is intended for fresh installations. The app refuses to start against unversioned or unsupported database schemas rather than overwrite it. To keep an old database as an archive, rename it manually or set `DB_PATH` to a new database file in your local environment.
 
 Run the database tests without connecting to Telegram:
 
