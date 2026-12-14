@@ -100,14 +100,25 @@ The SQLite database and upload directories are created locally as needed.
 
 ## Database
 
-The bot uses four main SQLite tables:
+The database schema is defined in [schema.sql](schema.sql). It uses four tables and a view:
 
-- `users` - profiles, interests, verification status and ban state
-- `likes` - directed likes between users
-- `dislikes` - profiles a user has skipped
-- `matches` - mutual likes
+- `users` - profiles, verification status and ban state
+- `interests` - the catalog of available interests
+- `user_interests` - interest selections with a composite primary key
+- `reactions` - one directed like or dislike per user pair
+- `matches` - a view of reciprocal likes, with each pair shown once
 
-The matching logic and database operations are implemented in `database.py`.
+The database adapter in `database.py` returns the same profile dictionaries to the Telegram handlers. It enables foreign-key enforcement for every connection, uses transactions for interest replacement and matching, and keeps the ranking algorithm in Python.
+
+**Existing databases:** the normalized schema is intended for fresh installations. The app refuses to start against the older JSON-based schema rather than overwrite it. To keep an old database as an archive, rename it manually or set `DB_PATH` to a new database file in your local environment.
+
+Run the database tests without connecting to Telegram:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+[Example SQL](docs/database_queries.sql) demonstrates CRUD and analytical queries on synthetic data in a disposable database.
 
 ## Administration and privacy
 

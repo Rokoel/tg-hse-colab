@@ -8,7 +8,7 @@ BOT_TOKEN = os.getenv('BOT_TOKEN')
 ADMIN_CHAT_ID = int(os.getenv('ADMIN_CHAT_ID'))  # Group chat ID for admins
 
 # Database
-DB_PATH = 'bot_database.db'
+DB_PATH = os.getenv('DB_PATH', 'bot_database.db')
 
 # File paths
 PRIVACY_POLICY_PATH = 'privacy_policy.pdf'
